@@ -78,7 +78,7 @@ export default function BodySpecPage() {
         </div>
         <div className="flex flex-col gap-1.5">
           <p className="text-[15px] font-semibold">내 마네킹 미리보기</p>
-          <p className="text-[13px] leading-5 text-sub">키와 체형을 입력하면 추천 착장을 내 비율에 맞춰 보여드려요.</p>
+          <p className="text-[13px] leading-5 text-sub">키·몸무게·체형을 반영한 대략적인 미리보기예요. 저장 후 AI 착장을 다시 생성하면 변경된 정보를 반영해요.</p>
         </div>
       </div>
 

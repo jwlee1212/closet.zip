@@ -159,7 +159,7 @@ export function useRecommendation(ctx: RecContext, enabled: boolean) {
 export type TryOnPart = { slot: string; name: string; photo?: string };
 
 const tryOnKey = (parts: TryOnPart[], body?: BodySpec) =>
-  `tryon:${parts.map((p) => `${p.slot}=${p.name}|${p.photo?.slice(-40) ?? ''}`).join(';')}:${body?.height ?? ''}:${body?.build ?? ''}:${body?.bodyType ?? ''}`;
+  `tryon:v2:${parts.map((p) => `${p.slot}=${p.name}|${p.photo?.slice(-40) ?? ''}`).join(';')}:${body?.height ?? ''}:${body?.weight ?? ''}:${body?.build ?? ''}:${body?.bodyType ?? ''}:${body?.fit ?? ''}`;
 
 export const cachedTryOn = (parts: TryOnPart[], body?: BodySpec) => cacheGet<string>(tryOnKey(parts, body));
 
