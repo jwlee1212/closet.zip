@@ -1,18 +1,55 @@
 'use client';
-// 14 AI 추천 홈 — 핵심: 오늘 날씨와 상황(TPO)에 맞춰 "내 옷장"에서 코디를 골라 준다.
+// 14 AI 추천 홈 — 핵심: 오늘 날씨와 상황(TPO)에 맞춰 코디를 골라 준다.
+//   · 내 옷장 기반: 내가 가진 옷으로만 · 스타일 기반: 추구미가 닮은 공개 옷장의 옷으로 (옷마다 출처 옷장을 남기고 이동 가능)
 // 보조: 다른 사람 옷장의 AI 요약·추구미 맞춤 옷장. 비구독자는 잠금 미리보기로 효과를 먼저 보여 준다.
 
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
-  Cloud, CloudFog, CloudLightning, CloudRain, CloudSnow, CloudSun, Lock, MapPin, RefreshCw, Shirt, Sparkles, Sun, Umbrella, type LucideIcon,
+  ChevronRight, Cloud, CloudFog, CloudLightning, CloudRain, CloudSnow, CloudSun, Compass, Lock, MapPin, RefreshCw, Shirt, Sparkles, Sun, Umbrella, type LucideIcon,
 } from 'lucide-react';
-import { Badge, Button, Card, ChipRow, InfoBox, Page, SectionHeader } from '@/components/ui';
+import { Badge, Button, Card, ChipRow, InfoBox, Page, SectionHeader, Segmented, typeTone } from '@/components/ui';
 import { ClosetCover, ClothThumb } from '@/components/ClothArt';
 import { Mannequin } from '@/components/Mannequin';
-import { CATEGORIES, Category, PUBLIC_CLOSETS, itemName, matchScore, weeklySummary } from '@/data/mock';
+import { CATEGORIES, Category, Closet, ClothingItem, PUBLIC_CLOSETS, itemName, matchScore, stylePool, weeklySummary } from '@/data/mock';
 import { useApp } from '@/state/AppState';
-import { OCCASIONS, useRecommendation, useWeather, type Weather } from '@/lib/ai';
+import { OCCASIONS, useRecommendation, useWeather, type RecMode, type Weather } from '@/lib/ai';
+
+const MODES = [
+  { value: 'closet', label: '내 옷장 기반', icon: Shirt },
+  { value: 'style', label: '스타일 기반', icon: Compass },
+] as const satisfies readonly { value: RecMode; label: string; icon: LucideIcon }[];
+const MODE_DESC: Record<RecMode, string> = {
+  closet: '내가 가진 옷으로만 골라요',
+  style: '추구미가 닮은 다른 사람 옷장에서 골라요',
+};
+
+// 탭을 오가도 고른 추천 방식을 유지한다 (이 기기 세션 동안)
+const savedMode = (): RecMode => {
+  try { return sessionStorage.getItem('rec-mode') === 'style' ? 'style' : 'closet'; } catch { return 'closet'; }
+};
+
+/** 스타일 기반 추천에서 옷이 나온 옷장 — 누르면 그 옷장으로 이동 */
+function SourceClosets({ sources }: { sources: { closet: Closet; items: ClothingItem[] }[] }) {
+  return (
+    <div className="flex flex-col gap-2">
+      <p className="text-[13px] font-semibold text-sub">이 코디가 나온 옷장</p>
+      {sources.map(({ closet, items }) => (
+        <Link key={closet.id} href={`/c/${closet.id}`} className="pressable pressable-soft flex items-center gap-3 rounded-2xl bg-surface p-3">
+          <span className="flex shrink-0 -space-x-2">
+            {items.slice(0, 2).map((it) => <ClothThumb key={it.id} item={it} height={36} className="w-9 bg-white! ring-2 ring-surface" />)}
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-[15px] font-semibold">{closet.name}</span>
+            <span className="block truncate text-[12px] text-muted">{closet.theme} · 이 코디에 {items.length}벌</span>
+          </span>
+          {closet.type !== '일반' && <Badge label={closet.type} tone={typeTone(closet.type)} className="self-center!" />}
+          <ChevronRight size={18} className="shrink-0 text-muted" />
+        </Link>
+      ))}
+    </div>
+  );
+}
 
 const ICON: Record<string, LucideIcon> = { 맑음: Sun, '구름 조금': CloudSun, 흐림: Cloud, 안개: CloudFog, 이슬비: CloudRain, 비: CloudRain, 눈: CloudSnow, 뇌우: CloudLightning };
 
@@ -46,6 +83,11 @@ export default function AiHome() {
   const app = useApp();
   const [cat, setCat] = useState<Category | '전체'>('전체');
   const [occasion, setOccasion] = useState<string>('데일리');
+  const [mode, setModeState] = useState<RecMode>(savedMode);
+  const setMode = (m: RecMode) => {
+    setModeState(m);
+    try { sessionStorage.setItem('rec-mode', m); } catch { /* 저장 실패는 무시 */ }
+  };
   const mainStyle = app.styles[0] ?? '미니멀';
   const summary = weeklySummary(mainStyle, cat);
   const { weather, ready, locate } = useWeather();
@@ -59,19 +101,40 @@ export default function AiHome() {
     [cat, app.styles, app.interests],
   );
 
-  // 핵심 기능: 내 옷장 + 날씨 + 상황 → 오늘의 코디 (/api/recommend). 날씨 응답을 기다렸다가 한 번만 요청한다
-  const closet = app.activeCloset;
+  // 핵심 기능: (내 옷장 | 추구미가 닮은 공개 옷장) + 날씨 + 상황 → 오늘의 코디 (/api/recommend). 날씨 응답을 기다렸다가 한 번만 요청한다
+  const pool = useMemo(() => stylePool(app.styles, app.interests), [app.styles, app.interests]);
+  const styleMode = mode === 'style';
+  const closet = styleMode ? pool : app.activeCloset;
   const { rec, loading, error, another, rerollsLeft } = useRecommendation(
-    { closet, styles: app.styles, interests: app.interests, body: app.body, occasion, weather },
+    { mode, closet, styles: app.styles, interests: app.interests, body: app.body, occasion, weather },
     app.subscribed && ready,
   );
   const byId = (id?: string) => (id ? closet.items.find((i) => i.id === id) : undefined);
   const outfit = rec ? { outer: byId(rec.outerId), top: byId(rec.topId), bottom: byId(rec.bottomId), shoes: byId(rec.shoesId) } : undefined;
   const parts = outfit ? [outfit.outer, outfit.top, outfit.bottom, outfit.shoes].filter((i) => i !== undefined) : [];
+  // 스타일 기반: 옷마다 출처 옷장을 남긴다 (같은 옷장에서 나온 옷은 묶어서 보여 준다)
+  const sourceOf = (it: ClothingItem) => (styleMode ? app.findCloset(it.closetId) : undefined);
+  const sources = styleMode
+    ? parts.reduce<{ closet: Closet; items: ClothingItem[] }[]>((acc, it) => {
+        const c = sourceOf(it);
+        if (!c) return acc;
+        const hit = acc.find((s) => s.closet.id === c.id);
+        if (hit) hit.items.push(it);
+        else acc.push({ closet: c, items: [it] });
+        return acc;
+      }, [])
+    : [];
 
   const onLocate = async () => {
     if (!(await locate())) app.toast('위치를 확인하지 못해 서울 날씨로 보여드려요');
   };
+
+  const modeSwitch = (
+    <div className="flex flex-col gap-2">
+      <Segmented items={MODES} value={mode} onChange={setMode} />
+      <p className="px-1 text-[13px] text-sub">{MODE_DESC[mode]}</p>
+    </div>
+  );
 
   const today = (
     <>
@@ -87,6 +150,7 @@ export default function AiHome() {
     return (
       <Page title="AI 추천" large left="none" tabbed>
         {today}
+        {modeSwitch}
         {/* 잠금 미리보기: 오늘의 코디가 준비돼 있다는 걸 먼저 보여 준다 */}
         <Card className="relative overflow-hidden">
           <div className="flex items-center gap-4 blur-[3px]">
@@ -101,9 +165,9 @@ export default function AiHome() {
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-paper/60 px-6 text-center backdrop-blur-[1px]">
             <span className="flex size-11 items-center justify-center rounded-full bg-ink text-white"><Lock size={20} /></span>
             <p className="text-[17px] font-bold tracking-[-0.01em]">
-              {weather ? `오늘 ${weather.temp}°C ${weather.condition}` : '오늘 날씨'}, {occasion === '데일리' ? '내 옷장' : `${occasion}`}에 맞춘 코디가 준비됐어요
+              {weather ? `오늘 ${weather.temp}°C ${weather.condition}` : '오늘 날씨'}, {occasion === '데일리' ? (styleMode ? '내 추구미' : '내 옷장') : `${occasion}`}에 맞춘 코디가 준비됐어요
             </p>
-            <p className="text-[13px] text-sub">구독하면 가진 옷만으로 매일 AI가 골라 드려요</p>
+            <p className="text-[13px] text-sub">{styleMode ? '구독하면 추구미가 닮은 옷장에서 매일 AI가 골라 드려요' : '구독하면 가진 옷만으로 매일 AI가 골라 드려요'}</p>
           </div>
         </Card>
         <Button label="AI 추천 구독하고 오늘의 코디 보기" href="/subscribe" />
@@ -132,8 +196,11 @@ export default function AiHome() {
       {today}
 
       <SectionHeader title="오늘의 추천 코디" />
+      {modeSwitch}
       {!closet.items.length ? (
-        <Card href="/upload"><p className="text-[15px]">옷을 올리면 내 옷만으로 코디를 추천해 드려요 ›</p></Card>
+        styleMode
+          ? <Card href="/style-setup"><p className="text-[15px]">추구미를 설정하면 닮은 옷장에서 코디를 골라 드려요 ›</p></Card>
+          : <Card href="/upload"><p className="text-[15px]">옷을 올리면 내 옷만으로 코디를 추천해 드려요 ›</p></Card>
       ) : loading ? (
         <div className="flex flex-col gap-3 rounded-[20px] bg-white p-5">
           <div className="flex gap-4">
@@ -145,12 +212,12 @@ export default function AiHome() {
               <div className="skeleton h-10 w-full rounded-xl" />
             </div>
           </div>
-          <p className="flex items-center gap-1.5 text-[13px] text-sub"><Sparkles size={14} className="animate-pulse" />AI가 날씨와 상황을 보고 내 옷장에서 고르는 중</p>
+          <p className="flex items-center gap-1.5 text-[13px] text-sub"><Sparkles size={14} className="animate-pulse" />{styleMode ? 'AI가 추구미가 닮은 옷장에서 고르는 중' : 'AI가 날씨와 상황을 보고 내 옷장에서 고르는 중'}</p>
         </div>
       ) : error || !rec || !outfit ? (
         <Card><p className="text-[15px] text-sub">{error ?? '추천을 불러오지 못했어요'}</p></Card>
       ) : (
-        <div key={`${rec.title}-${rec.topId}`} className="animate-[rise-in_480ms_var(--ease-out)] flex flex-col gap-4 rounded-[20px] bg-white p-5">
+        <div key={`${mode}-${rec.title}-${rec.topId}`} className="animate-[rise-in_480ms_var(--ease-out)] flex flex-col gap-4 rounded-[20px] bg-white p-5">
           <div className="flex flex-col gap-1.5">
             <Badge label={rec.source === 'openai' ? `AI 추천 · ${rec.basis}` : `${rec.basis} 기준`} tone={rec.source === 'openai' ? 'influencer' : 'neutral'} />
             <p className="text-[20px] font-bold tracking-[-0.02em]">{rec.title}</p>
@@ -164,7 +231,7 @@ export default function AiHome() {
                 <Link key={it.id} href={`/item/${it.id}`} className="pressable flex items-center gap-2.5 rounded-xl active:bg-surface">
                   <ClothThumb item={it} height={40} className="w-10 shrink-0" />
                   <span className="min-w-0">
-                    <span className="block text-[12px] text-muted">{it.category}</span>
+                    <span className="block truncate text-[12px] text-muted">{it.category}{sourceOf(it) ? ` · ${sourceOf(it)!.owner}` : ''}</span>
                     <span className="block truncate text-[14px] font-semibold">{itemName(it)}</span>
                   </span>
                 </Link>
@@ -173,8 +240,9 @@ export default function AiHome() {
           </div>
           <p className="text-[15px] leading-[23px]">{rec.reason}</p>
           {rec.tip && <InfoBox icon={weather && weather.rainChance >= 50 ? Umbrella : Sparkles}>{rec.tip}</InfoBox>}
+          {sources.length > 0 && <SourceClosets sources={sources} />}
           <div className="flex flex-col items-center gap-1">
-            <Button label="아바타로 입혀보기" icon={Shirt} href={`/mannequin?closetId=${closet.id}&rec=1`} />
+            <Button label="아바타로 입혀보기" icon={Shirt} href={styleMode ? '/mannequin?style=1&rec=1' : `/mannequin?closetId=${closet.id}&rec=1`} />
             <button
               onClick={() => { if (!another()) app.toast('오늘 다시 추천받기를 모두 썼어요. 내일 다시 이용해 주세요'); }}
               disabled={rerollsLeft === 0}

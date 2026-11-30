@@ -1,6 +1,7 @@
 'use client';
 // 16 마네킹(아바타) 미리보기 — 추천 착장 · 아이템 교체 · 추천 이유 · 원본 옷장
 // ?ref=<다른 사람 옷장> 으로 오면 그 옷장의 스타일을 "내 옷장"의 옷으로 재현한 코디를 보여 준다 (보고서 2-3)
+// ?style=1 이면 AI 추천의 "스타일 기반" 코디 — 여러 공개 옷장의 옷이 섞이므로 옷마다 출처 옷장을 보여 준다
 
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
@@ -9,7 +10,7 @@ import { ChevronRight, Loader2, Sparkles } from 'lucide-react';
 import { Avatar, Button, ButtonPair, Card, ChipRow, Page, TextAction } from '@/components/ui';
 import { ClothThumb } from '@/components/ClothArt';
 import { Mannequin } from '@/components/Mannequin';
-import { Category, ClothingItem, itemName, itemPhotoSrc, recommendSize } from '@/data/mock';
+import { Category, ClothingItem, itemName, itemPhotoSrc, recommendSize, stylePool } from '@/data/mock';
 import { useApp } from '@/state/AppState';
 import { cachedRecommendation, cachedTryOn, requestTryOn, useRecommendation, useWeather, type TryOnPart } from '@/lib/ai';
 
@@ -25,7 +26,9 @@ export default function MannequinPage() {
   const refCloset = params.get('ref') ? app.findCloset(params.get('ref')!) : undefined;
   const refMode = !!refCloset && !app.isMine(refCloset.id);
   const focusId = params.get('focus') ?? undefined;
-  const closet = refMode ? app.activeCloset : app.findCloset(params.get('closetId') ?? undefined) ?? app.activeCloset;
+  const styleMode = params.get('style') === '1' && !refMode;
+  const pool0 = useMemo(() => stylePool(app.styles, app.interests), [app.styles, app.interests]);
+  const closet = refMode ? app.activeCloset : styleMode ? pool0 : app.findCloset(params.get('closetId') ?? undefined) ?? app.activeCloset;
   const { weather, ready } = useWeather();
   const refRec = useRecommendation(
     { closet, styles: app.styles, interests: app.interests, body: app.body, occasion: '데일리', weather, reference: refCloset, focusId },
@@ -74,6 +77,11 @@ export default function MannequinPage() {
   };
 
   const top = cur('상의'), bottom = cur('하의'), shoes = cur('신발'), outer = cur('아우터');
+  // 스타일 기반: 지금 입힌 옷들이 나온 옷장 (중복 없이)
+  const sourceClosets = styleMode
+    ? [...new Set([outer, top, bottom, shoes].flatMap((it) => (it ? [it.closetId] : [])))].flatMap((id) => app.findCloset(id) ?? [])
+    : [];
+  const ownerOf = (it?: ClothingItem) => (styleMode && it ? app.findCloset(it.closetId)?.owner : undefined);
   const isRec = !!rec && rec.outerId === outer?.id && rec.topId === top?.id && rec.bottomId === bottom?.id && rec.shoesId === shoes?.id;
 
   // AI 아바타 착장: 고른 옷의 실제 사진을 보내 마네킹이 입은 이미지를 만든다
@@ -106,7 +114,7 @@ export default function MannequinPage() {
   const reason = isRec ? rec!.reason : ruleReason;
   const save = () => {
     if (refMode && !closet.items.length) return app.toast('내 옷장에 옷을 먼저 올려 주세요');
-    app.saveOutfit({ top: top?.id, bottom: bottom?.id, shoes: shoes?.id, outer: outer?.id, sourceClosetId: closet.id, image: aiImage });
+    app.saveOutfit({ top: top?.id, bottom: bottom?.id, shoes: shoes?.id, outer: outer?.id, sourceClosetId: sourceClosets[0]?.id ?? closet.id, image: aiImage });
     app.toast('저장한 착장에 추가했어요');
   };
 
@@ -116,7 +124,11 @@ export default function MannequinPage() {
       right={<TextAction label="저장" onClick={save} />}
       footer={
         <ButtonPair>
-          <Button label={refMode || !mine ? '원본 옷장' : '내 옷장'} variant="outline" href={refMode ? `/c/${refCloset!.id}` : mine ? '/closet' : `/c/${closet.id}`} />
+          <Button
+            label={styleMode ? '출처 옷장' : refMode || !mine ? '원본 옷장' : '내 옷장'}
+            variant="outline"
+            href={styleMode ? (sourceClosets[0] ? `/c/${sourceClosets[0].id}` : '/explore') : refMode ? `/c/${refCloset!.id}` : mine ? '/closet' : `/c/${closet.id}`}
+          />
           <Button label="착장 저장" onClick={save} />
         </ButtonPair>
       }
@@ -174,14 +186,22 @@ export default function MannequinPage() {
               <button key={s} onClick={() => swap(s)} className="flex items-center gap-1.5 rounded-xl border border-line p-2.5 text-left active:bg-surface">
                 {it && <ClothThumb item={it} height={34} className="w-8 shrink-0" />}
                 <span className="min-w-0 flex-1">
-                  <span className="block text-xs text-muted">{s}</span>
+                  <span className="block truncate text-xs text-muted">{s}{ownerOf(it) ? ` · ${ownerOf(it)}` : ''}</span>
                   <span className="line-clamp-2 text-[13px] font-semibold">{it ? itemName(it) : s === '아우터' ? '없음' : '-'}</span>
                 </span>
                 <span className="text-xs font-bold text-accent">교체</span>
               </button>
             );
           })}
-          <span className="flex items-center gap-1.5 text-xs text-muted"><Avatar size={20} /><span className="truncate">{refMode ? `내 옷: ${closet.name}` : `출처: ${closet.name}`}</span></span>
+          {styleMode ? (
+            sourceClosets.map((c) => (
+              <Link key={c.id} href={`/c/${c.id}`} className="pressable flex items-center gap-1.5 text-xs text-muted">
+                <Avatar size={20} /><span className="truncate">출처: <span className="font-semibold text-sub underline underline-offset-2">{c.name}</span></span>
+              </Link>
+            ))
+          ) : (
+            <span className="flex items-center gap-1.5 text-xs text-muted"><Avatar size={20} /><span className="truncate">{refMode ? `내 옷: ${closet.name}` : `출처: ${closet.name}`}</span></span>
+          )}
         </div>
       </div>
       )}

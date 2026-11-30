@@ -136,6 +136,31 @@ export function ChipRow({ items, value, onChange, wrap }: {
   return <div className="no-scrollbar -mx-5 flex gap-2 overflow-x-auto px-5">{chips}</div>;
 }
 
+/** 세그먼트 컨트롤: 같은 영역의 보기 방식을 전환할 때 (예: 내 옷장 기반 / 스타일 기반) */
+export function Segmented<T extends string>({ items, value, onChange }: {
+  items: readonly { value: T; label: string; icon?: LucideIcon }[]; value: T; onChange: (v: T) => void;
+}) {
+  return (
+    <div role="tablist" className="grid gap-1 rounded-2xl bg-surface p-1" style={{ gridTemplateColumns: `repeat(${items.length}, minmax(0, 1fr))` }}>
+      {items.map(({ value: v, label, icon: Icon }) => (
+        <button
+          key={v}
+          role="tab"
+          aria-selected={v === value}
+          onClick={() => onChange(v)}
+          className={cx(
+            'pressable flex h-10 min-w-0 items-center justify-center gap-1.5 rounded-xl px-2 text-[14px] font-semibold whitespace-nowrap transition-colors duration-200',
+            v === value ? 'bg-white text-ink shadow-[0_1px_3px_rgba(20,20,20,0.08)]' : 'text-sub',
+          )}
+        >
+          {Icon && <Icon size={15} className="shrink-0" />}
+          <span className="truncate">{label}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
 type Tone = 'neutral' | 'pro' | 'influencer' | 'brand' | 'ad' | 'success' | 'outline';
 const badgeStyle: Record<Tone, string> = {
   neutral: 'bg-surface-strong text-sub border-surface-strong',

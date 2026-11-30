@@ -2,6 +2,8 @@
 import { isAiConfigured, rateLimited, toAiError } from '@/server/openai';
 import { recommendOutfit, ruleRecommend, type RecItem, type RecommendInput, type RefCloset } from '@/server/recommend';
 
+export type { RecMode } from '@/server/recommend';
+
 export type { Recommendation } from '@/server/recommend';
 
 export const maxDuration = 60;
@@ -21,9 +23,11 @@ export async function POST(request: Request) {
       material: str(i?.material),
       season: str(i?.season),
       fit: str(i?.fit),
+      closet: str(i?.closet),
+      theme: str(i?.theme, 12),
     }))
     .filter((i) => i.id && i.category);
-  if (!items.length) return Response.json({ error: '옷장에 옷이 없어요' }, { status: 400 });
+  if (!items.length) return Response.json({ error: body.mode === 'style' ? '추천할 공개 옷장 옷이 없어요' : '옷장에 옷이 없어요' }, { status: 400 });
 
   const month = Number(body.month);
   const w = (body.weather ?? null) as Record<string, unknown> | null;
@@ -43,6 +47,7 @@ export async function POST(request: Request) {
       }
     : undefined;
   const input: RecommendInput = {
+    mode: body.mode === 'style' ? 'style' : 'closet',
     items,
     styles: strs(body.styles),
     interests: strs(body.interests),

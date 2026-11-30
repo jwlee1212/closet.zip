@@ -310,6 +310,23 @@ export function matchScore(closet: Closet, styles: Style[], cats: Category[]): n
   return Math.max(40, Math.min(98, score));
 }
 
+/** 스타일 기반 추천의 후보 풀: 추구미 일치도가 높은 공개 옷장(광고 제외)들의 옷을 모은 가상 옷장.
+ *  옷마다 closetId가 그대로 남아 있어 추천 결과에서 출처 옷장으로 이동할 수 있다. */
+export const STYLE_POOL_ID = 'style-pool';
+export function stylePool(styles: Style[], cats: Category[], closets = 4): Closet {
+  const sources = PUBLIC_CLOSETS.filter((c) => c.type !== '광고' && c.visibility === '전체 공개')
+    .map((c) => ({ c, score: matchScore(c, styles, cats) }))
+    .sort((a, b) => b.score - a.score)
+    .slice(0, closets)
+    .map(({ c }) => c);
+  const wearable: Category[] = ['아우터', '상의', '하의', '신발'];
+  return {
+    id: STYLE_POOL_ID, name: '추구미 맞춤 공개 옷장', owner: '', handle: '', type: '일반', theme: styles[0] ?? '미니멀',
+    capacity: 0, likes: 0, followers: 0, views: 0, linkClicks: 0, visibility: '전체 공개', summary: '', tags: [], updatedRank: 0,
+    items: sources.flatMap((c) => c.items.filter((i) => wearable.includes(i.category))).slice(0, 80),
+  };
+}
+
 /** 공개 옷장 집계로 만든 '이번 주 AI 요약' 문구 */
 export function weeklySummary(style: Style, cat: Category | '전체') {
   const lines: Record<string, string> = {

@@ -3,11 +3,11 @@
 // 같은 옷장·같은 날에는 추천·착장 이미지를 다시 만들지 않도록 sessionStorage에 캐시한다 (API 요금 절약)
 
 import { useCallback, useEffect, useState } from 'react';
-import type { Recommendation } from '@/app/api/recommend/route';
+import type { RecMode, Recommendation } from '@/app/api/recommend/route';
 import type { Weather } from '@/server/weather';
-import type { BodySpec, Closet } from '@/data/mock';
+import { PUBLIC_CLOSETS, type BodySpec, type Closet } from '@/data/mock';
 
-export type { Recommendation, Weather };
+export type { RecMode, Recommendation, Weather };
 
 /** 상황(TPO) 선택지 — AI 추천 화면 칩 */
 export const OCCASIONS = ['데일리', '출근', '데이트', '운동', '여행', '하객'] as const;
@@ -70,6 +70,8 @@ export function useWeather() {
 }
 
 type RecContext = {
+  /** closet: 내 옷장 기반 · style: 스타일 기반(closet 자리에 stylePool()을 넘긴다) */
+  mode?: RecMode;
   closet: Closet; styles: string[]; interests: string[]; body?: BodySpec; occasion: string; weather?: Weather;
   /** 참고할 다른 사람의 옷장 — 그 스타일을 내 옷으로 재현 */
   reference?: Closet;
@@ -106,7 +108,12 @@ export function useRecommendation(ctx: RecContext, enabled: boolean) {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        items: ctx.closet.items.map(({ id, category, kind, color, material, season, fit }) => ({ id, category, kind, color, material, season, fit })),
+        mode: ctx.mode ?? 'closet',
+        items: ctx.closet.items.map(({ id, closetId, category, kind, color, material, season, fit }) => {
+          // 스타일 기반이면 옷마다 출처 옷장 이름·테마를 함께 보내 AI가 추구미에 맞는 옷장을 고르게 한다
+          const src = ctx.mode === 'style' ? PUBLIC_CLOSETS.find((c) => c.id === closetId) : undefined;
+          return { id, category, kind, color, material, season, fit, closet: src?.name, theme: src?.theme };
+        }),
         styles: ctx.styles,
         interests: ctx.interests,
         fit: ctx.body?.fit,
