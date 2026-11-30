@@ -23,8 +23,10 @@ export async function POST(request: Request) {
 
   const b = body.body ?? {};
   const height = Number(b.height);
+  const weight = Number(b.weight);
   const figure: TryOnBody = {
     height: height >= 120 && height <= 220 ? Math.round(height) : undefined,
+    weight: weight >= 35 && weight <= 120 ? Math.round(weight) : undefined,
     build: str(b.build),
     bodyType: str(b.bodyType),
     fit: str(b.fit),
